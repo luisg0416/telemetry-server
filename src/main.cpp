@@ -3,16 +3,39 @@
 #include <cstdio>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <string>
 #include <unistd.h>
 
 using std::cout;
 using std::endl;
+using std::string;
 
 constexpr int kPort = 9000;
 constexpr int kListenBacklog = 5;
 
+bool send_all(int client_fd, const char* data, size_t length) {
+    size_t total_sent = 0;
+
+    while (total_sent < length) {
+        ssize_t bytes_sent = send(client_fd, data + total_sent, length - total_sent, MSG_NOSIGNAL);
+
+        if (bytes_sent == -1) {
+            perror("send failed");
+            return false;
+        }
+
+        if (bytes_sent == 0) {
+            return false;
+        }
+
+        total_sent += bytes_sent;
+    }
+
+    return true;
+}
+
 int main() {
-    int serverSocket = socket(AF_INET, SOCK_STREAM, 0); // Params are address format, communication semantic (stream or datagram), specific protocal within domain (tcp or udp)
+    int serverSocket = socket(AF_INET, SOCK_STREAM, 0); // Params are address format, communication semantic (stream or datagram), specific protocol within domain (tcp or udp)
 
     if (serverSocket == -1) {
         perror("socket failed");
@@ -47,17 +70,42 @@ int main() {
 
     int clientSocket = accept(serverSocket, nullptr, nullptr);
 
-    if (clientSocket >= 0) {
-        cout << "Client connected" << endl;
-        close(clientSocket);
-    }
-
-    else {
+    if (clientSocket == -1) {
         perror("accept failed");
         close(serverSocket);
         return 1;
     }
 
+    cout << "Client connected" << endl;
+
+    char buffer[4096];
+
+    while (true) {
+        ssize_t bytes_received = recv(
+            clientSocket, buffer, sizeof(buffer), 0
+        );
+
+        if (bytes_received > 0) {
+            string message(buffer, bytes_received);
+
+            cout << "Received (" << bytes_received
+                << " bytes): " << message << '\n';
+
+            if (!send_all(clientSocket, buffer, bytes_received)) {
+                break;
+            }
+        }
+        else if (bytes_received == 0) {
+            cout << "Client disconnected" << endl;
+            break;
+        }
+        else {
+            perror("recv failed");
+            break;
+        }
+    }
+
+    close(clientSocket);
     close(serverSocket);
 
     return 0;
